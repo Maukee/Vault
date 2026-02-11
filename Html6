@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>VAULT SYNC</title>
+    <script src="https://cdn.jsdelivr.net/npm/telegram/browser/gramjs.js"></script>
+    <style>
+        :root { --bg: #0f172a; --accent: #38bdf8; --card: #1e293b; --text: #f8fafc; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+        .vault-card { background: var(--card); padding: 30px; border-radius: 20px; border: 1px solid var(--accent); width: 85%; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        input { width: 90%; padding: 12px; margin: 10px 0; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; font-size: 16px; outline: none; }
+        .btn { background: var(--accent); color: #0f172a; border: none; padding: 14px; border-radius: 8px; font-weight: bold; cursor: pointer; width: 95%; margin-top: 10px; text-transform: uppercase; }
+        #status { font-size: 11px; margin-top: 15px; color: #94a3b8; }
+        .chat-list { display: none; width: 100%; height: 100vh; overflow-y: auto; background: var(--bg); padding: 20px; box-sizing: border-box; }
+        .chat-item { background: var(--card); padding: 15px; margin-bottom: 10px; border-radius: 12px; border-left: 4px solid var(--accent); }
+    </style>
+</head>
+<body>
+
+    <div id="login-view" class="vault-card">
+        <h1 style="letter-spacing: 5px; color: var(--accent); margin: 0;">VAULT</h1>
+        <p id="status">STATUS: PREPARING PROTOCOL...</p>
+
+        <div id="phone-box">
+            <input type="text" id="phone" placeholder="+CountryCodeNumber">
+            <button class="btn" onclick="sendAuthCode()">Get Sync Code</button>
+        </div>
+
+        <div id="code-box" style="display:none;">
+            <input type="text" id="otp" placeholder="Enter 5-digit code">
+            <button class="btn" onclick="completeSync()">Authorize & Sync</button>
+        </div>
+    </div>
+
+    <div id="chat-view" class="chat-list">
+        <h2 style="color:var(--accent)">Synced Content</h2>
+        <div id="chat-container"></div>
+        <button class="btn" style="background:#ef4444; color:white;" onclick="localStorage.clear(); location.reload();">LOGOUT</button>
+    </div>
+
+    <script>
+        const { TelegramClient } = gramjs;
+        const { StringSession } = gramjs.sessions;
+
+        // --- PASTE YOUR API KEYS HERE ---
+        const apiId = 12345; 
+        const apiHash = "YOUR_API_HASH";
+        // --------------------------------
+
+        let client = null;
+        const status = document.getElementById('status');
+
+        async function init() {
+            try {
+                const savedSession = localStorage.getItem('vault_session') || "";
+                client = new TelegramClient(new StringSession(savedSession), apiId, apiHash, {
+                    connectionRetries: 10,
+                    useWSS: true // Essential for AppsGeyser/Browsers
+                });
+
+                await client.connect();
+                
+                if (await client.checkAuthorization()) {
+                    renderDashboard();
+                } else {
+                    status.innerText = "READY FOR SYNC";
+                }
+            } catch (err) {
+                status.innerText = "CONN ERROR: " + err.message;
+            }
+        }
+
+        async function sendAuthCode() {
+            const phone = document.getElementById('phone').value;
+            status.innerText = "REQUESTING CODE...";
+            try {
+                await client.sendCode({ apiId, apiHash }, phone);
+                document.getElementById('phone-box').style.display = 'none';
+                document.getElementById('code-box').style.display = 'block';
+                status.innerText = "CODE SENT TO TELEGRAM";
+            } catch (e) { status.innerText = e.message; }
+        }
+
+        async function completeSync() {
+            const phone = document.getElementById('phone').value;
+            const code = document.getElementById('otp').value;
+            try {
+                await client.start({
+                    phoneNumber: async () => phone,
+                    phoneCode: async () => code,
+                    onError: (err) => alert(err),
+                });
+                localStorage.setItem('vault_session', client.session.save());
+                renderDashboard();
+            } catch (e) { status.innerText = "SYNC FAILED"; }
+        }
+
+        async function renderDashboard() {
+            document.getElementById('login-view').style.display = 'none';
+            document.getElementById('chat-view').style.display = 'block';
+            
+            const dialogs = await client.getDialogs({ limit: 15 });
+            const container = document.getElementById('chat-container');
+            container.innerHTML = dialogs.map(d => `
+                <div class="chat-item">
+                    <div style="font-weight:bold; color:#38bdf8;">${d.title}</div>
+                    <div style="font-size:12px; color:#94a3b8; margin-top:5px;">${d.message?.message?.substring(0,60) || "Encrypted Content"}</div>
+                </div>
+            `).join('');
+        }
+
+        // Run on load
+        init();
+    </script>
+</body>
+</html>
